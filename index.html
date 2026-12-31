@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LaTeX to PDF</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<style>
+:root{--ink:#17233b;--bar:#e6ebf2;--desk:#9aa8bd;--paper:#fff;--blue:#1d4ed8;--red:#b42318}
+*{box-sizing:border-box}
+body{margin:0;height:100vh;display:flex;flex-direction:column;font:14px system-ui,sans-serif;color:var(--ink);background:var(--bar)}
+header,nav{display:flex;flex-wrap:wrap;gap:6px;padding:8px 12px;align-items:center;border-bottom:1px solid var(--desk)}
+h1{font:600 20px Georgia,serif;margin:0 auto 0 0}
+button,select,.file{font:inherit;color:inherit;background:#fff;border:1px solid var(--desk);border-radius:4px;padding:5px 10px;cursor:pointer}
+.primary{background:var(--blue);border-color:var(--blue);color:#fff}
+main{flex:1;display:grid;grid-template-columns:1fr 1fr;min-height:0}
+textarea{width:100%;height:100%;border:0;resize:none;padding:14px;font:13px/1.6 Consolas,monospace;color:var(--ink)}
+#desk{overflow:auto;background:var(--desk);padding:20px}
+#page{background:var(--paper);color:#000;max-width:210mm;min-height:297mm;margin:auto;padding:20mm;font:11pt/1.45 "Latin Modern Roman","Times New Roman",serif;overflow-wrap:break-word}
+#page p{text-align:justify;margin:0 0 .7em}
+#page h2{font-size:1.45em}#page h3{font-size:1.2em}#page h4{font-size:1em}
+.title{text-align:center;margin-bottom:2em}.title div:first-child{font-size:1.7em}
+.center{text-align:center}.center p{text-align:center!important}
+table{border-collapse:collapse;margin:1em auto}td{border:1px solid #000;padding:3px 10px}
+pre{white-space:pre-wrap;font-size:.9em}
+.abstract{margin:0 10% 1.5em}
+.err{color:var(--red)}
+footer{padding:4px 12px;font-size:12px;border-top:1px solid var(--desk)}
+@media(max-width:700px){main{grid-template-columns:1fr;grid-template-rows:1fr 1fr}#page{padding:8mm}}
+@media print{
+ header,nav,footer,textarea{display:none}
+ body,main{display:block;height:auto;background:#fff}
+ #desk{overflow:visible;padding:0;background:#fff}
+ #page{max-width:none;min-height:0;padding:0}
+ h2,h3,h4{break-after:avoid}table,pre,.katex-display{break-inside:avoid}
+}
+</style>
+<style id="paper">@page{size:A4;margin:20mm}</style>
+</head>
+<body>
+<header>
+ <h1>LaTeX to PDF</h1>
+ <label class="file">Open .tex<input id="open" type="file" accept=".tex,.txt" hidden></label>
+ <button id="save">Save .tex</button>
+ <button id="reset">Load sample</button>
+ <select id="size" aria-label="Paper size"><option>A4</option><option>letter</option></select>
+ <select id="font" aria-label="Font size"><option>10pt</option><option selected>11pt</option><option>12pt</option></select>
+ <button class="primary" onclick="render();window.print()">Download PDF</button>
+</header>
+<nav id="tools"></nav>
+<main>
+ <textarea id="src" spellcheck="false" aria-label="LaTeX source"></textarea>
+ <div id="desk"><article id="page"></article></div>
+</main>
+<footer id="status" role="status"></footer>
+<script>
+const $=id=>document.getElementById(id), src=$('src');
+const sample=String.raw`\documentclass{article}
+\title{My First Document}
+\author{Your Name}
+\date{\today}
+\begin{document}
+\maketitle
+\section{Introduction}
+This is \textbf{bold}, \textit{italic} and \underline{underlined} text.
+Inline math: $E = mc^2$.
+
+\subsection{Equations}
+\[ \int_0^\infty e^{-x^2}\,dx = \frac{\sqrt{\pi}}{2} \]
+\begin{align}
+a^2 + b^2 &= c^2 \\
+e^{i\pi} + 1 &= 0
+\end{align}
+
+\section{Lists and tables}
+\begin{itemize}
+\item First point
+\item Second point
+\end{itemize}
+\begin{tabular}{|c|c|}
+\hline
+Name & Marks \\
+\hline
+Asha & 92 \\
+Ravi & 88 \\
+\hline
+\end{tabular}
+\end{document}`;
+
+const esc=s=>s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+
+function render(){
+ let tex=src.value, store=[], errors=[];
+ const keep=h=>`\u0001${store.push(h)-1}\u0002`;
+ const math=(m,display)=>{
+  if(!window.katex){errors.push('Math library did not load. Check your internet connection');return keep(esc(m));}
+  try{return keep(katex.renderToString(m.replace(/\\label\{[^}]*\}/g,''),{displayMode:display,throwOnError:true}));}
+  catch(e){errors.push(e.message);return keep(`<code class="err">${esc(m)}</code>`);}
+ };
+ tex=tex.replace(/\\begin\{verbatim\}([\s\S]*?)\\end\{verbatim\}/g,(_,c)=>keep(`<pre>${esc(c)}</pre>`));
+ tex=tex.replace(/(^|[^\\])%.*$/gm,'$1');
+ const meta=k=>(tex.match(new RegExp('\\\\'+k+'\\{([^}]*)\\}'))||[])[1];
+ const title=meta('title'),author=meta('author'),date=meta('date');
+ const body=tex.match(/\\begin\{document\}([\s\S]*?)\\end\{document\}/);
+ if(body) tex=body[1];
+ tex=tex.replace(/\$\$([\s\S]+?)\$\$|\\\[([\s\S]+?)\\\]/g,(_,a,b)=>math(a||b,true))
+  .replace(/\\begin\{(equation|align|gather)(\*?)\}([\s\S]*?)\\end\{\1\2\}/g,(_,env,star,c)=>
+    math(env==='equation'?c:`\\begin{${env==='align'?'aligned':'gathered'}}${c}\\end{${env==='align'?'aligned':'gathered'}}`,true))
+  .replace(/\\\((.+?)\\\)/g,(_,m)=>math(m,false))
+  .replace(/(?<!\\)\$((?:\\.|[^$\\])+)\$/g,(_,m)=>math(m,false));
+ tex=esc(tex);
+ tex=tex.replace(/\\begin\{tabular\}\{[^}]*\}([\s\S]*?)\\end\{tabular\}/g,(_,c)=>
+  '\n\n<table>'+c.replace(/\\hline/g,'').split('\\\\').filter(r=>r.trim()).map(r=>
+   '<tr>'+r.split(/(?<!\\)&amp;/).map(x=>`<td>${x.trim()}</td>`).join('')+'</tr>').join('')+'</table>\n\n');
+ const date2=date===undefined||date==='\\today'?new Date().toLocaleDateString('en-GB',{day:'numeric',month:'long',year:'numeric'}):date;
+ tex=tex.replace(/\\maketitle/,()=>`<div class="title"><div>${esc(title||'')}</div><div>${esc(author||'')}</div><div>${esc(date2)}</div></div>\n\n`);
+ let n=[0,0,0];
+ tex=tex.replace(/\\(sub)?(sub)?section(\*?)\{([^}]*)\}/g,(_,a,b,star,t)=>{
+  const l=a?(b?2:1):0; let num='';
+  if(!star){n[l]++;n.fill(0,l+1);num=n.slice(0,l+1).join('.')+'&emsp;';}
+  return `\n\n<h${l+2}>${num}${t}</h${l+2}>\n\n`;
+ });
+ const tags={itemize:'ul',enumerate:'ol'};
+ tex=tex.replace(/\\(begin|end)\{(itemize|enumerate)\}/g,(_,w,e)=>`\n\n<${w==='end'?'/':''}${tags[e]}>\n`)
+  .replace(/\\item\s*(.*)/g,'<li>$1</li>')
+  .replace(/\\begin\{abstract\}/g,'\n\n<div class="abstract"><b>Abstract.</b> ').replace(/\\begin\{center\}/g,'\n\n<div class="center">')
+  .replace(/\\end\{(abstract|center)\}/g,'</div>\n\n')
+  .replace(/\\(newpage|clearpage)/g,'\n\n<div style="break-after:page"></div>\n\n');
+ const styles={textbf:'b',textit:'i',emph:'em',underline:'u',texttt:'code'};
+ for(let i=0;i<4;i++) tex=tex.replace(/\\(textbf|textit|emph|underline|texttt)\{([^{}]*)\}/g,(_,c,t)=>`<${styles[c]}>${t}</${styles[c]}>`);
+ tex=tex.replace(/\\\\/g,'<br>').replace(/\\LaTeX(\{\})?/g,'LaTeX').replace(/\\today/g,date2)
+  .replace(/---/g,'—').replace(/--/g,'–').replace(/``/g,'“').replace(/''/g,'”')
+  .replace(/\\(noindent|centering|label\{[^}]*\})/g,'')
+  .replace(/\\(&amp;|[%$#_{}])/g,'$1').replace(/~/g,'&nbsp;');
+ const unknown=[...new Set(tex.match(/\\[a-zA-Z]+/g)||[])];
+ if(unknown.length) errors.push('Unsupported command: '+unknown.join(', '));
+ let html=tex.split(/\n\s*\n/).map(b=>b.trim()).filter(Boolean)
+  .map(b=>/^<(h\d|div|ul|ol|table|\/)|^\u0001/.test(b)?b:`<p>${b}</p>`).join('\n');
+ for(let i=0;i<3;i++) html=html.replace(/\u0001(\d+)\u0002/g,(_,k)=>store[k]);
+ $('page').innerHTML=html;
+ $('status').textContent=errors.length?errors.join(' | '):`Preview updated. ${src.value.length} characters`;
+ $('status').className=errors.length?'err':'';
+}
+
+[['Bold','\\textbf{','}'],['Italic','\\textit{','}'],['Underline','\\underline{','}'],['Section','\\section{','}'],['Math','$','$'],['Fraction','$\\frac{','}{b}$'],['Bullets','\\begin{itemize}\n\\item ','\n\\end{itemize}'],['Numbered','\\begin{enumerate}\n\\item ','\n\\end{enumerate}'],['Table','\\begin{tabular}{cc}\n',' A & B \\\\\n1 & 2\n\\end{tabular}'],['Page break','\\newpage\n','']].forEach(([name,a,b])=>{
+ const btn=document.createElement('button');btn.textContent=name;
+ btn.onclick=()=>{const s=src.selectionStart,e=src.selectionEnd;
+  src.setRangeText(a+src.value.slice(s,e)+b,s,e,'end');src.focus();update();};
+ $('tools').append(btn);
+});
+
+let timer;
+function update(){clearTimeout(timer);timer=setTimeout(()=>{try{localStorage.setItem('tex',src.value)}catch{}render()},300);}
+src.oninput=update;
+$('open').onchange=async e=>{const f=e.target.files[0];if(f){src.value=await f.text();update();}e.target.value='';};
+$('save').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([src.value],{type:'text/plain'}));a.download='document.tex';a.click();URL.revokeObjectURL(a.href);};
+$('reset').onclick=()=>{if(!$('reset').dataset.sure){$('reset').dataset.sure=1;$('reset').textContent='Click again to replace';setTimeout(()=>{delete $('reset').dataset.sure;$('reset').textContent='Load sample'},3000);return;}src.value=sample;update();};
+function setup(){$('paper').textContent=`@page{size:${$('size').value};margin:20mm}`;$('page').style.fontSize=$('font').value;}
+$('size').onchange=$('font').onchange=setup;
+let saved;try{saved=localStorage.getItem('tex')}catch{}
+src.value=saved||sample;
+render();
+</script>
+</body>
+</html>
